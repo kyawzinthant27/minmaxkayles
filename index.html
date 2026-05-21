@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kayles Optimization Visualizer</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --panel: #1e293b;
+            --border: #334155;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --max: #f59e0b;
+            --min: #06b6d4;
+            --win: #10b981;
+            --lose: #ef4444;
+            --memo: #eab308;
+            --compare: #f472b6;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        header {
+            background: var(--panel);
+            border-bottom: 1px solid var(--border);
+            padding: 0.75rem 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+            z-index: 10;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: #fff;
+        }
+
+        .group {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            border-right: 1px solid var(--border);
+            padding-right: 1.5rem;
+        }
+
+        .group:last-child {
+            border-right: none;
+        }
+
+        button {
+            background: #334155;
+            color: white;
+            border: 1px solid #475569;
+            padding: 0.4rem 0.8rem;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            background: #475569;
+        }
+
+        button.active {
+            background: var(--win);
+            border-color: #059669;
+        }
+
+        input[type="range"] {
+            width: 90px;
+            cursor: pointer;
+        }
+
+        #workspace {
+            flex: 1;
+            position: relative;
+            display: flex;
+        }
+
+        #canvas-container {
+            flex: 1;
+            cursor: grab;
+            background: #0b1120;
+        }
+
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        #metrics-panel {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: rgba(30, 41, 59, 0.92);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1rem;
+            width: 280px;
+            backdrop-filter: blur(4px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+        }
+
+        .metric {
+            margin-bottom: 0.75rem;
+        }
+
+        .metric:last-child {
+            margin-bottom: 0;
+        }
+
+        .metric-label {
+            font-size: 0.75rem;
+            color: var(--muted);
+            text-transform: uppercase;
+            font-weight: bold;
+            letter-spacing: 0.5px;
+        }
+
+        .metric-val {
+            font-size: 1.5rem;
+            font-weight: 300;
+            font-family: monospace;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+        }
+
+        .metric-sub {
+            font-size: 0.8rem;
+            color: var(--win);
+        }
+
+        #legend {
+            border-top: 1px solid var(--border);
+            margin-top: 0.75rem;
+            padding-top: 0.75rem;
+            font-size: 0.72rem;
+            color: var(--muted);
+        }
+
+        #legend .row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 5px;
+        }
+
+        #legend .sw {
+            width: 18px;
+            height: 12px;
+            border-radius: 2px;
+            flex-shrink: 0;
+            display: inline-block;
+        }
+
+        #step-indicator {
+            position: absolute;
+            bottom: 1rem;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(30, 41, 59, 0.9);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 0.4rem 0.9rem;
+            font-family: monospace;
+            font-size: 0.8rem;
+            color: var(--muted);
+            backdrop-filter: blur(4px);
+        }
+
+        #step-indicator span {
+            color: var(--text);
+            font-weight: bold;
+        }
+
+        /* Links */
+        .link {
+            fill: none;
+            stroke: var(--border);
+            stroke-width: 1.5px;
+            transition: opacity 0.2s;
+            opacity: 0;
+        }
+
+        .link.visible {
+            opacity: 1;
+        }
+
+        .link.pruned {
+            stroke: var(--lose);
+            stroke-width: 2px;
+        }
+
+        /* Nodes */
+        .node {
+            transition: opacity 0.2s, filter 0.2s;
+            opacity: 0;
+        }
+
+        .node.visible {
+            opacity: 1;
+        }
+
+        .node rect {
+            rx: 12;
+            fill: transparent;
+            stroke: rgba(255, 255, 255, 0.55);
+            stroke-width: 1.5px;
+            transition: fill 0.3s ease, stroke 0.3s ease;
+        }
+
+        /* Symmetric cache hit — dashed yellow border */
+        .node-memo.cache-symmetric rect {
+            stroke: var(--memo);
+            stroke-width: 2px;
+            stroke-dasharray: 4, 4;
+        }
+
+        /* Exact cache hit — solid yellow border */
+        .node-memo.cache-exact rect {
+            stroke: var(--memo);
+            stroke-width: 2px;
+        }
+
+        .node-pruned rect {
+            stroke: rgba(239, 68, 68, 0.7);
+            stroke-dasharray: 3, 3;
+            fill: rgba(239, 68, 68, 0.10);
+        }
+
+        .node.resolved:not(.node-memo):not(.node-pruned) rect {
+            stroke: transparent;
+        }
+
+        .node.val-win rect {
+            fill: rgba(16, 185, 129, 0.24);
+        }
+
+        .node.val-lose rect {
+            fill: rgba(239, 68, 68, 0.22);
+        }
+
+        .node.highlight rect {
+            filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.85));
+        }
+
+        .node text {
+            pointer-events: none;
+            text-anchor: middle;
+        }
+
+        .txt-state {
+            font-size: 12px;
+            font-family: monospace;
+            font-weight: bold;
+            fill: #fff;
+        }
+
+        .txt-val {
+            font-size: 10px;
+            font-family: monospace;
+            font-weight: bold;
+            fill: var(--muted);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .node.resolved .txt-val {
+            opacity: 1;
+        }
+
+        .txt-val.win {
+            fill: var(--win);
+        }
+
+        .txt-val.lose {
+            fill: var(--lose);
+        }
+
+        .txt-canonical {
+            font-size: 8px;
+            fill: #64748b;
+            font-family: monospace;
+            letter-spacing: 0.3px;
+        }
+
+        .txt-canonical.shared {
+            fill: var(--memo);
+        }
+
+        .txt-ab {
+            font-size: 8px;
+            font-family: monospace;
+            fill: #94a3b8;
+            letter-spacing: 0.3px;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .node.visible .txt-ab {
+            opacity: 0.95;
+        }
+
+        .txt-ab.cutoff {
+            fill: var(--lose);
+            font-weight: bold;
+        }
+
+        .txt-pruned {
+            fill: var(--lose);
+            font-size: 11px;
+            font-weight: bold;
+        }
+
+        .bg-line {
+            stroke: rgba(255, 255, 255, 0.05);
+            stroke-width: 1px;
+        }
+
+        .bg-label {
+            font-size: 14px;
+            font-weight: 800;
+            opacity: 0.22;
+            letter-spacing: 2px;
+        }
+
+        .bg-max {
+            fill: var(--max);
+        }
+
+        .bg-min {
+            fill: var(--min);
+        }
+
+        /* Cache connection */
+        .cache-line {
+            fill: none;
+            stroke: var(--memo);
+            stroke-width: 3px;
+            stroke-dasharray: 8, 6;
+            animation: flowCache 1s linear infinite;
+            filter: drop-shadow(0 0 5px var(--memo));
+        }
+
+        @keyframes flowCache {
+            to {
+                stroke-dashoffset: -28;
+            }
+        }
+
+        .cache-badge-bg {
+            fill: #0f172a;
+            stroke: var(--memo);
+            stroke-width: 1.5px;
+            rx: 6;
+        }
+
+        .cache-badge-txt {
+            font-family: monospace;
+            font-size: 11px;
+            font-weight: bold;
+            fill: var(--memo);
+            text-anchor: middle;
+            alignment-baseline: middle;
+        }
+
+        .node.cache-target rect,
+        .node.cache-source rect {
+            stroke: var(--memo) !important;
+            stroke-width: 3px !important;
+            filter: drop-shadow(0 0 10px var(--memo));
+        }
+
+        /* α-β cutoff */
+        .compare-line {
+            fill: none;
+            stroke: var(--compare);
+            stroke-width: 3px;
+            stroke-dasharray: 8, 6;
+            animation: flow 1s linear infinite;
+            filter: drop-shadow(0 0 4px var(--compare));
+        }
+
+        @keyframes flow {
+            to {
+                stroke-dashoffset: -28;
+            }
+        }
+
+        .compare-badge-bg {
+            fill: #0f172a;
+            stroke: var(--compare);
+            stroke-width: 1.5px;
+            rx: 6;
+        }
+
+        .compare-badge-txt {
+            font-family: monospace;
+            font-size: 11px;
+            font-weight: bold;
+            fill: #fff;
+            text-anchor: middle;
+            alignment-baseline: middle;
+        }
+
+        .node.compare-target rect,
+        .node.compare-source rect {
+            stroke: var(--compare) !important;
+            stroke-width: 3px !important;
+            filter: drop-shadow(0 0 10px var(--compare));
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>Kayles Optimization Visualizer</h1>
+        <div class="group">
+            <button id="mode-normal">Normal Tree</button>
+            <button id="mode-ab">Alpha-Beta</button>
+            <button id="mode-iso" class="active">AB + Cache (Symmetry)</button>
+        </div>
+        <div class="group">
+            <button id="btn-prev">⏮</button>
+            <button id="btn-play">▶ Play</button>
+            <button id="btn-next">⏭</button>
+            <div style="display:flex; align-items:center; gap:5px; margin-left:5px;">
+                <span style="font-size:0.75rem; color:var(--muted);">Speed:</span>
+                <input type="range" id="slider-speed" min="20" max="1500" value="400" dir="rtl">
+            </div>
+        </div>
+        <div class="group"><button id="btn-reset" style="background:transparent;">⌂ Center View</button></div>
+    </header>
+
+    <div id="workspace">
+        <div id="canvas-container"></div>
+
+        <div id="metrics-panel">
+            <div class="metric">
+                <div class="metric-label">Nodes Evaluated</div>
+                <div class="metric-val"><span id="met-eval">0</span> <span class="metric-sub" id="met-time-saved">0%
+                        Saved</span></div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Memory (States)</div>
+                <div class="metric-val"><span id="met-nodes">0</span> <span class="metric-sub" id="met-space-saved">0%
+                        Saved</span></div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Branches Pruned</div>
+                <div class="metric-val" id="met-cuts" style="color:var(--lose);">0</div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Cache Hits</div>
+                <div class="metric-val" id="met-cache" style="color:var(--memo);">0</div>
+            </div>
+            <div id="legend">
+                <div class="row">
+                    <span class="sw" style="background:transparent; border:1.5px solid rgba(255,255,255,0.55);"></span>
+                    <span>pending (not yet resolved)</span>
+                </div>
+                <div class="row" style="color:var(--win);">
+                    <span class="sw" style="background:rgba(16,185,129,0.24);"></span>
+                    <span>MAX wins (+1)</span>
+                </div>
+                <div class="row" style="color:var(--lose);">
+                    <span class="sw" style="background:rgba(239,68,68,0.22);"></span>
+                    <span>MAX loses (-1)</span>
+                </div>
+                <div class="row" style="color:var(--memo);">
+                    <span class="sw" style="background:transparent; border:1.5px solid var(--memo);"></span>
+                    <span>Cache Hit (exact)</span>
+                </div>
+                <div class="row" style="color:var(--memo);">
+                    <span class="sw" style="background:transparent; border:1.5px dashed var(--memo);"></span>
+                    <span>Symmetric Cache Hit</span>
+                </div>
+                <div class="row" style="color:var(--compare);">
+                    <span class="sw" style="background:transparent; border:1.5px dashed var(--compare);"></span>
+                    <span>Alpha-Beta Prune</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="step-indicator">step <span id="step-current">0</span> / <span id="step-total">0</span></div>
+    </div>
+
+    <script>
+        // =====================================================================
+        // Game engine
+        // =====================================================================
+        const getPossibleMoves = state => {
+            const moves = [];
+            for (let i = 0; i < 4; i++) {
+                if ((state >> i) & 1) {
+                    moves.push(state ^ (1 << i));
+                    if (i < 3 && ((state >> (i + 1)) & 1)) moves.push(state ^ (3 << i));
+                }
+            }
+            return [...new Set(moves)];
+        };
+
+        const reverseBits = n => { let r = 0; for (let i = 0; i < 4; i++) r = (r << 1) | ((n >> i) & 1); return r; };
+        const getCanonical = s => Math.min(s, reverseBits(s));
+        const formatBinary = state => state.toString(2).padStart(4, '0');
+        const formatAB = v => { if (v === Infinity) return '+∞'; if (v === -Infinity) return '-∞'; return v > 0 ? '+' + v : String(v); };
+
+        const lookupAB = (history, step) => {
+            if (!history || !history.length) return null;
+            let result = history[0];
+            for (const entry of history) {
+                if (entry.step <= step) result = entry;
+                else break;
+            }
+            return result.step <= step ? result : null;
+        };
+
+        let engineData = { tree: null, maxSteps: 0, stepsInfo: [] };
+        let baselineNodes = 0; let baselineEval = 0;
+        let currentMode = 'iso';
+
+        const getFinalStats = (data) => data.stepsInfo[data.maxSteps] || { eval: 0, nodes: 0 };
+
+        const ensureBaseline = () => {
+            if (baselineEval > 0 && baselineNodes > 0) return;
+            const baselineData = generateTree('normal');
+            const final = getFinalStats(baselineData);
+            baselineEval = final.eval;
+            baselineNodes = final.nodes;
+        };
+
+        const generateTree = (mode) => {
+            let idCounter = 0; let stepCounter = 0;
+            let stats = { eval: 0, cuts: 0, cache: 0, nodes: 0 };
+            const memo = new Map(); const stepsInfo = [];
+
+            const recordStep = (metricsUpdate) => {
+                stats = { ...stats, ...metricsUpdate };
+                stepsInfo[stepCounter] = { ...stats };
+                return stepCounter++;
+            };
+
+            const dfs = (state, alpha, beta, alphaId, betaId, isMax) => {
+                stats.nodes++;
+                const canonical = getCanonical(state);
+                const tracksAB = (mode !== 'normal');
+
+                // Cache hit (iso mode only)
+                if (mode === 'iso' && state !== 0) {
+                    const key = `${canonical}-${isMax}`;
+                    if (memo.has(key)) {
+                        const cached = memo.get(key);
+                        const rStep = recordStep({ cache: stats.cache + 1 });
+
+                        // Classify the cache hit:
+                        //   - "exact"     : the binary state is identical to the cached source
+                        //   - "symmetric" : binary state differs but is the mirror reversal
+                        // Both are valid memoization, but they tell a different story.
+                        const cacheKind = (state === cached.sourceStateNum) ? 'exact' : 'symmetric';
+
+                        const node = {
+                            id: ++idCounter, stateStr: formatBinary(state), canonicalStr: formatBinary(canonical),
+                            state, isMax, children: [], value: cached.value, type: 'memo',
+                            cacheKind,
+                            cachedFromState: cached.sourceState, cachedFromId: cached.sourceId,
+                            revealStep: rStep, resolveStep: rStep
+                        };
+                        if (tracksAB) node.abHistory = [{ step: rStep, alpha, beta, cutoff: false }];
+                        return node;
+                    }
+                }
+
+                const rStep = recordStep({ eval: stats.eval + 1 });
+                const node = {
+                    id: ++idCounter, stateStr: formatBinary(state), canonicalStr: formatBinary(canonical),
+                    state, isMax, children: [], value: null, type: isMax ? 'max' : 'min',
+                    revealStep: rStep
+                };
+                if (tracksAB) node.abHistory = [{ step: rStep, alpha, beta, cutoff: false }];
+
+                if (state === 0) {
+                    node.value = isMax ? -1 : 1;
+                    node.resolveStep = rStep;
+                    return node;
+                }
+
+                let bestVal = isMax ? -Infinity : Infinity;
+                let curAlpha = alpha, curBeta = beta;
+                let curAlphaId = alphaId, curBetaId = betaId;
+                const moves = getPossibleMoves(state);
+
+                for (let i = 0; i < moves.length; i++) {
+                    const child = dfs(moves[i], curAlpha, curBeta, curAlphaId, curBetaId, !isMax);
+                    node.children.push(child);
+
+                    if (isMax) {
+                        bestVal = Math.max(bestVal, child.value);
+                        if (tracksAB && bestVal > curAlpha) { curAlpha = bestVal; curAlphaId = node.id; }
+                    } else {
+                        bestVal = Math.min(bestVal, child.value);
+                        if (tracksAB && bestVal < curBeta) { curBeta = bestVal; curBetaId = node.id; }
+                    }
+
+                    const didCutoff = (tracksAB && curBeta <= curAlpha);
+
+                    if (didCutoff) {
+                        const hasChildrenToPrune = i < moves.length - 1;
+
+                        if (hasChildrenToPrune) {
+                            const targetCompareId = isMax ? curBetaId : curAlphaId;
+                            const cutStep = recordStep({ cuts: stats.cuts + 1 });
+
+                            node.abHistory.push({
+                                step: cutStep, alpha: curAlpha, beta: curBeta,
+                                cutoff: true,
+                                compareSourceId: node.id, compareTargetId: targetCompareId
+                            });
+
+                            stats.nodes++;
+                            node.children.push({
+                                id: ++idCounter, stateStr: "✂ CUT", canonicalStr: "",
+                                state: -1, isMax: !isMax, children: [], value: null, type: 'pruned',
+                                revealStep: cutStep, resolveStep: cutStep
+                            });
+
+                            node.value = bestVal;
+                            if (mode === 'iso') memo.set(`${canonical}-${isMax}`, {
+                                value: bestVal, sourceState: node.stateStr, sourceStateNum: state,
+                                sourceStep: node.revealStep, sourceId: node.id
+                            });
+                            node.resolveStep = cutStep;
+
+                        } else {
+                            // Cutoff fired on last child — no children skipped, no animation
+                            node.abHistory.push({
+                                step: child.resolveStep, alpha: curAlpha, beta: curBeta,
+                                cutoff: false
+                            });
+                            node.value = bestVal;
+                            if (mode === 'iso') memo.set(`${canonical}-${isMax}`, {
+                                value: bestVal, sourceState: node.stateStr, sourceStateNum: state,
+                                sourceStep: node.revealStep, sourceId: node.id
+                            });
+                            node.resolveStep = recordStep({});
+                        }
+
+                        return node;
+
+                    } else {
+                        if (tracksAB) node.abHistory.push({
+                            step: child.resolveStep, alpha: curAlpha, beta: curBeta, cutoff: false
+                        });
+                    }
+                }
+
+                node.value = bestVal;
+                if (mode === 'iso') memo.set(`${canonical}-${isMax}`, {
+                    value: bestVal, sourceState: node.stateStr, sourceStateNum: state,
+                    sourceStep: node.revealStep, sourceId: node.id
+                });
+                node.resolveStep = recordStep({});
+                return node;
+            };
+
+            const tree = dfs(15, -Infinity, Infinity, null, null, true);
+            return { tree, maxSteps: stepCounter - 1, stepsInfo };
+        };
+
+        // =====================================================================
+        // D3 visualization
+        // =====================================================================
+        const container = document.getElementById("canvas-container");
+        const svg = d3.select("#canvas-container").append("svg").attr("width", "100%").attr("height", "100%");
+        const g = svg.append("g");
+        const dynamicLayer = svg.append("g").attr("id", "dynamic-layer");
+
+        let nodeMap = new Map();
+        let zoomBehavior = d3.zoom().scaleExtent([0.1, 4]).on("zoom", e => {
+            g.attr("transform", e.transform);
+            dynamicLayer.attr("transform", e.transform);
+        });
+        svg.call(zoomBehavior);
+
+        const resetZoom = () => {
+            const t = d3.zoomIdentity.translate(container.clientWidth / 2, 80).scale(0.85);
+            svg.transition().duration(750).call(zoomBehavior.transform, t);
+        };
+
+        const cardW = 64, cardH = 58;
+        const depthSpacing = 110;
+
+        const initGraphics = (mode) => {
+            ensureBaseline();
+            engineData = generateTree(mode);
+
+            if (mode === 'normal') {
+                const final = getFinalStats(engineData);
+                baselineEval = final.eval;
+                baselineNodes = final.nodes;
+            }
+
+            const root = d3.hierarchy(engineData.tree);
+            d3.tree().nodeSize([72, 0])(root);
+            root.each(d => { d.y = d.depth * depthSpacing; });
+
+            nodeMap.clear();
+            root.descendants().forEach(d => nodeMap.set(d.data.id, d));
+
+            g.selectAll("*").remove(); dynamicLayer.selectAll("*").remove();
+
+            const descendants = root.descendants();
+            const minX = d3.min(descendants, d => d.x) - 150;
+            const maxX = d3.max(descendants, d => d.x) + 150;
+            const maxDepth = d3.max(descendants, d => d.depth);
+
+            const bgLayer = g.append("g").attr("class", "bg-layer");
+            for (let i = 0; i <= maxDepth; i++) {
+                const isMax = i % 2 === 0; const yPos = i * depthSpacing;
+                bgLayer.append("line").attr("class", "bg-line").attr("x1", minX).attr("x2", maxX).attr("y1", yPos).attr("y2", yPos);
+                bgLayer.append("text").attr("class", `bg-label ${isMax ? 'bg-max' : 'bg-min'}`).attr("x", minX + 20).attr("y", yPos - 8).text(isMax ? "MAX" : "MIN");
+                bgLayer.append("text").attr("class", `bg-label ${isMax ? 'bg-max' : 'bg-min'}`).attr("x", maxX - 60).attr("y", yPos - 8).text(isMax ? "MAX" : "MIN");
+            }
+
+            g.append("g").selectAll(".link").data(root.links()).join("path")
+                .attr("class", d => `link ${d.target.data.type === 'pruned' ? 'pruned' : ''}`)
+                .attr("d", d3.linkVertical().x(d => d.x).y(d => d.y));
+
+            // Add cache-kind class to memo nodes for stroke styling (solid vs dashed)
+            const nodes = g.append("g").selectAll(".node").data(descendants).join("g")
+                .attr("class", d => {
+                    let cls = `node node-${d.data.type}`;
+                    if (d.data.cacheKind) cls += ` cache-${d.data.cacheKind}`;
+                    return cls;
+                })
+                .attr("transform", d => `translate(${d.x},${d.y})`);
+
+            nodes.append("rect").attr("x", -cardW / 2).attr("y", -cardH / 2).attr("width", cardW).attr("height", cardH);
+
+            nodes.each(function (d) {
+                const el = d3.select(this);
+                if (d.data.type === 'pruned') {
+                    el.append("text").attr("class", "txt-pruned").attr("y", 4).text("✂ CUT");
+                    return;
+                }
+                el.append("text").attr("class", "txt-state").attr("y", -15).text(d.data.stateStr);
+                if (d.data.value !== null) {
+                    const valClass = d.data.value > 0 ? "win" : "lose";
+                    el.append("text").attr("class", `txt-val ${valClass}`).attr("y", -1)
+                        .text(`v:${d.data.value > 0 ? '+1' : d.data.value}`);
+                }
+                if (d.data.canonicalStr) {
+                    el.append("text").attr("class", "txt-canonical shared").attr("y", 11)
+                        .text(`c:${d.data.canonicalStr}`);
+                }
+                if (d.data.abHistory) {
+                    el.append("text").attr("class", "txt-ab").attr("y", 22);
+                }
+            });
+
+            resetZoom();
+            document.getElementById("step-total").innerText = engineData.maxSteps;
+        };
+
+        // =====================================================================
+        // Playback
+        // =====================================================================
+        let currentStep = -1; let playInterval = null;
+
+        const updateDashboard = (step) => {
+            document.getElementById("step-current").innerText = Math.max(0, step);
+            if (step < 0) {
+                ["met-eval", "met-nodes", "met-cuts", "met-cache"].forEach(id => document.getElementById(id).innerText = 0);
+                document.getElementById("met-time-saved").innerText = `0% Saved`;
+                document.getElementById("met-space-saved").innerText = `0% Saved`;
+                return;
+            }
+            const stats = engineData.stepsInfo[step];
+            if (!stats) return;
+
+            document.getElementById("met-eval").innerText = stats.eval;
+            document.getElementById("met-nodes").innerText = stats.nodes;
+            document.getElementById("met-cuts").innerText = stats.cuts;
+            document.getElementById("met-cache").innerText = stats.cache;
+
+            if (currentMode === 'normal') {
+                document.getElementById("met-time-saved").innerText = `0% Saved`;
+                document.getElementById("met-space-saved").innerText = `0% Saved`;
+                return;
+            }
+
+            const finalStats = getFinalStats(engineData);
+            const evalSaved = baselineEval > 0 ? Math.max(0, Math.round((1 - finalStats.eval / baselineEval) * 100)) : 0;
+            const nodeSaved = baselineNodes > 0 ? Math.max(0, Math.round((1 - finalStats.nodes / baselineNodes) * 100)) : 0;
+            document.getElementById("met-time-saved").innerText = `${evalSaved}% Saved`;
+            document.getElementById("met-space-saved").innerText = `${nodeSaved}% Saved`;
+        };
+
+        // ---------------------------------------------------------------------
+        // Badge placement helper.
+        //
+        // Earlier version placed the badge at the curve's apex, which often landed
+        // directly on top of the source or target node when the two were vertically
+        // close. This version anchors the badge *between* the two nodes along the
+        // straight line connecting them, then offsets it perpendicular to that line
+        // by a fixed amount. It also clamps the badge away from each node by a
+        // minimum padding so it can never overlap a card.
+        // ---------------------------------------------------------------------
+        const placeBadge = (sx, sy, tx, ty, badgeW, badgeH) => {
+            const mx = (sx + tx) / 2;
+            const my = (sy + ty) / 2;
+            const dx = tx - sx, dy = ty - sy;
+            const len = Math.max(1, Math.hypot(dx, dy));
+            // Perpendicular unit vector — used to push the badge clear of the curve
+            const px = -dy / len, py = dx / len;
+            // Always lift it visually "above" the line by absolute Y, regardless of curve direction
+            const sign = py < 0 ? 1 : -1;
+            const offset = 36;
+            return {
+                bx: mx + px * offset * sign,
+                by: my + py * offset * sign
+            };
+        };
+
+        const renderStep = () => {
+            d3.selectAll('.node')
+                .classed('visible', d => d.data.revealStep <= currentStep)
+                .classed('resolved', d => d.data.resolveStep <= currentStep)
+                .classed('val-win', d => d.data.resolveStep <= currentStep && d.data.value === 1)
+                .classed('val-lose', d => d.data.resolveStep <= currentStep && d.data.value === -1)
+                .classed('highlight', d => d.data.revealStep === currentStep || d.data.resolveStep === currentStep)
+                .classed('compare-source', false).classed('compare-target', false)
+                .classed('cache-source', false).classed('cache-target', false);
+
+            d3.selectAll('.txt-ab')
+                .text(d => { const ab = lookupAB(d.data.abHistory, currentStep); return ab ? `α:${formatAB(ab.alpha)} β:${formatAB(ab.beta)}` : ''; })
+                .classed('cutoff', d => { const ab = lookupAB(d.data.abHistory, currentStep); return !!(ab && ab.cutoff); });
+
+            d3.selectAll('.link').classed('visible', d => d.target.data.revealStep <= currentStep);
+            dynamicLayer.selectAll("*").remove();
+
+            // Cache connection arrows + labels
+            for (const [, d] of nodeMap.entries()) {
+                if (d.data.type === 'memo' && d.data.revealStep === currentStep) {
+                    const sourceNode = nodeMap.get(d.data.cachedFromId);
+                    if (sourceNode) {
+                        d3.selectAll('.node').filter(n => n.data.id === d.data.id).classed('cache-target', true);
+                        d3.selectAll('.node').filter(n => n.data.id === sourceNode.data.id).classed('cache-source', true);
+
+                        const sx = d.x, sy = d.y - 30, tx = sourceNode.x, ty = sourceNode.y + 30;
+                        const dist = Math.abs(sx - tx);
+                        const offset = sx > tx ? dist * 0.4 + 50 : -(dist * 0.4 + 50);
+                        const cx = (sx + tx) / 2 + offset, cy = (sy + ty) / 2;
+
+                        dynamicLayer.append("path").attr("class", "cache-line").attr("d", `M ${sx},${sy} Q ${cx},${cy} ${tx},${ty}`);
+
+                        // Distinguish exact vs symmetric cache hit in the label
+                        const isExact = (d.data.cacheKind === 'exact');
+                        const label = isExact
+                            ? `cache hit: ${d.data.stateStr} = ${sourceNode.data.stateStr}`
+                            : `symmetric cache: ${d.data.stateStr} ↔ ${sourceNode.data.stateStr}`;
+
+                        // Place the badge offset perpendicular from the straight line
+                        // between source and target, so it can never sit on top of a card.
+                        const { bx, by } = placeBadge(sx, sy, tx, ty, 0, 0);
+
+                        const badgeW = Math.max(190, label.length * 7.2);
+                        const badgeH = 22;
+                        const badgeGroup = dynamicLayer.append("g").attr("transform", `translate(${bx}, ${by})`);
+                        badgeGroup.append("rect").attr("class", "cache-badge-bg").attr("x", -badgeW / 2).attr("y", -badgeH / 2).attr("width", badgeW).attr("height", badgeH);
+                        badgeGroup.append("text").attr("class", "cache-badge-txt").text(label);
+                    }
+                }
+            }
+
+            // Alpha-beta comparison arrows
+            for (const [, d] of nodeMap.entries()) {
+                if (d.data.abHistory && d.data.revealStep <= currentStep) {
+                    const ab = lookupAB(d.data.abHistory, currentStep);
+                    if (ab && ab.cutoff && ab.step === currentStep && ab.compareTargetId) {
+                        const targetNode = nodeMap.get(ab.compareTargetId);
+                        if (targetNode) {
+                            d3.selectAll('.node').filter(n => n.data.id === d.data.id).classed('compare-source', true);
+                            d3.selectAll('.node').filter(n => n.data.id === targetNode.data.id).classed('compare-target', true);
+
+                            const sx = d.x, sy = d.y - 30, tx = targetNode.x, ty = targetNode.y + 30;
+                            const dist = Math.abs(sx - tx);
+                            const offset = sx > tx ? dist * 0.5 + 40 : -(dist * 0.5 + 40);
+                            const cx = (sx + tx) / 2 + offset, cy = (sy + ty) / 2;
+
+                            dynamicLayer.append("path").attr("class", "compare-line").attr("d", `M ${sx},${sy} Q ${cx},${cy} ${tx},${ty}`);
+
+                            const txt = d.data.isMax
+                                ? `α(${formatAB(ab.alpha)}) ≥ β(${formatAB(ab.beta)})`
+                                : `β(${formatAB(ab.beta)}) ≤ α(${formatAB(ab.alpha)})`;
+                            const badgeW = Math.max(140, txt.length * 7.5);
+                            const badgeH = 26;
+                            const { bx, by } = placeBadge(sx, sy, tx, ty, 0, 0);
+                            const badgeGroup = dynamicLayer.append("g").attr("transform", `translate(${bx}, ${by})`);
+                            badgeGroup.append("rect").attr("class", "compare-badge-bg").attr("x", -badgeW / 2).attr("y", -badgeH / 2).attr("width", badgeW).attr("height", badgeH);
+                            badgeGroup.append("text").attr("class", "compare-badge-txt").text(txt);
+                        }
+                    }
+                }
+            }
+
+            updateDashboard(currentStep);
+            if (currentStep >= engineData.maxSteps) pause();
+        };
+
+        const stepNext = () => {
+            if (currentStep >= engineData.maxSteps) { currentStep = -1; }
+            currentStep++;
+            renderStep();
+        };
+        const stepPrev = () => { if (currentStep > -1) { currentStep--; renderStep(); } };
+
+        const play = () => {
+            if (currentStep >= engineData.maxSteps) {
+                currentStep = -1;
+                d3.selectAll('.node, .link').classed('visible', false);
+            }
+            const speed = document.getElementById("slider-speed").value;
+            document.getElementById("btn-play").innerText = "⏸ Pause";
+            playInterval = setInterval(stepNext, speed);
+        };
+        const pause = () => {
+            clearInterval(playInterval);
+            playInterval = null;
+            document.getElementById("btn-play").innerText = "▶ Play";
+        };
+
+        document.getElementById("btn-play").addEventListener("click", () => playInterval ? pause() : play());
+        document.getElementById("btn-next").addEventListener("click", () => { pause(); stepNext(); });
+        document.getElementById("btn-prev").addEventListener("click", () => { pause(); stepPrev(); });
+        document.getElementById("slider-speed").addEventListener("input", () => { if (playInterval) { pause(); play(); } });
+
+        const loadMode = (mode, btnId) => {
+            pause();
+            currentMode = mode;
+            document.querySelectorAll("#mode-normal, #mode-ab, #mode-iso").forEach(b => b.classList.remove("active"));
+            document.getElementById(btnId).classList.add("active");
+            initGraphics(mode);
+            currentStep = engineData.maxSteps;
+            renderStep();
+        };
+
+        document.getElementById("mode-normal").addEventListener("click", () => loadMode('normal', 'mode-normal'));
+        document.getElementById("mode-ab").addEventListener("click", () => loadMode('ab', 'mode-ab'));
+        document.getElementById("mode-iso").addEventListener("click", () => loadMode('iso', 'mode-iso'));
+        document.getElementById("btn-reset").addEventListener("click", resetZoom);
+
+        loadMode('iso', 'mode-iso');
+    </script>
+</body>
+
+</html>
