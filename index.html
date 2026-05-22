@@ -744,7 +744,7 @@
                     el.append("text").attr("class", `txt-val ${valClass}`).attr("y", -1)
                         .text(`v:${d.data.value > 0 ? '+1' : d.data.value}`);
                 }
-                if (d.data.canonicalStr) {
+                if (mode === 'iso' && d.data.canonicalStr) {
                     el.append("text").attr("class", "txt-canonical shared").attr("y", 11)
                         .text(`c:${d.data.canonicalStr}`);
                 }
@@ -784,7 +784,11 @@
             const finalStats = getFinalStats(engineData);
             const maxEvalSaved = baselineEval > 0 ? (1 - finalStats.eval / baselineEval) * 100 : 0;
             const maxNodeSaved = baselineNodes > 0 ? (1 - finalStats.nodes / baselineNodes) * 100 : 0;
-            const progress = engineData.maxSteps > 0 ? step / engineData.maxSteps : 0;
+
+            const totalOpts = finalStats.cuts + finalStats.cache;
+            const currentOpts = stats.cuts + stats.cache;
+
+            const progress = totalOpts > 0 ? (currentOpts / totalOpts) : (step >= engineData.maxSteps ? 1 : 0);
 
             const currentEvalSaved = Math.max(0, Math.round(maxEvalSaved * progress));
             const currentNodeSaved = Math.max(0, Math.round(maxNodeSaved * progress));
